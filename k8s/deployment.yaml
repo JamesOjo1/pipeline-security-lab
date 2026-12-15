@@ -1,0 +1,71 @@
+# Plain-manifest equivalent of charts/pipeline-lab for clusters
+# without Helm. Same hardening: non-root, read-only root filesystem,
+# all capabilities dropped, resource limits, no SA token.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pipeline-lab
+  labels:
+    app: pipeline-lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pipeline-lab
+  template:
+    metadata:
+      labels:
+        app: pipeline-lab
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: pipeline-security-lab:latest
+          ports:
+            - containerPort: 8080
+          env:
+            - name: PORT
+              value: "8080"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pipeline-lab
+  labels:
+    app: pipeline-lab
+spec:
+  type: ClusterIP
+  selector:
+    app: pipeline-lab
+  ports:
+    - port: 8080
+      targetPort: 8080
