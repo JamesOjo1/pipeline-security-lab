@@ -1,0 +1,30 @@
+# Default-deny posture for the lab workload: only same-namespace
+# ingress on the service port, DNS egress only. Tighten/extend per
+# environment - the point is that the chart ships a policy at all.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-pipeline-lab
+  labels:
+    app: pipeline-lab
+spec:
+  podSelector:
+    matchLabels:
+      app: pipeline-lab
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - port: {{ .Values.service.port }}
+  egress:
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
