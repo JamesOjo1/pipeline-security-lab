@@ -1,0 +1,111 @@
+# GitLab CI pipeline: the primary pipeline this lab demonstrates.
+# Mirrors the gate pattern from production DevSecOps work - SAST,
+# dependency and container scanning, DAST, then a policy gate that
+# decides pass/fail from the scanner reports. Tool choices here are
+# open-source stand-ins (Bandit/Semgrep, pip-audit, Trivy, OWASP ZAP)
+# for the commercial scanners used in regulated environments.
+#
+# vulnerable/ is excluded from every scan: it is intentionally
+# insecure demo code that exists to show what the gates catch.
+
+stages:
+  - build
+  - test
+  - sast
+  - dependency-scan
+  - container-scan
+  - dast
+  - policy-gate
+
+variables:
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  IMAGE: "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
+
+build:
+  stage: build
+  image: docker:27
+  services:
+    - docker:27-dind
+  script:
+    - docker build -t "$IMAGE" .
+    - docker save "$IMAGE" -o image.tar
+  artifacts:
+    paths: [image.tar]
+    expire_in: 1 day
+
+unit-tests:
+  stage: test
+  image: python:3.12-slim-bookworm
+  script:
+    - python3 -m unittest discover -s tests -v
+
+sast-bandit:
+  stage: sast
+  image: python:3.12-slim-bookworm
+  script:
+    - pip install --quiet bandit
+    # Fixed code only; vulnerable/ is excluded on purpose (see README).
+    - bandit -r app scripts -f json -o bandit.json || true
+  artifacts:
+    paths: [bandit.json]
+    expire_in: 1 week
+
+sast-semgrep:
+  stage: sast
+  image: semgrep/semgrep:latest
+  script:
+    - semgrep scan --config p/python --exclude vulnerable --error app scripts
+
+dependency-scan:
+  stage: dependency-scan
+  image: python:3.12-slim-bookworm
+  script:
+    - pip install --quiet pip-audit
+    - pip-audit -r requirements.txt --format json --output pip-audit.json || true
+  artifacts:
+    paths: [pip-audit.json]
+    expire_in: 1 week
+
+container-scan:
+  stage: container-scan
+  image:
+    name: aquasec/trivy:latest
+    entrypoint: [""]
+  needs: [build]
+  script:
+    - trivy image --input image.tar --format json --output trivy.json --exit-code 0
+    - trivy fs --scanners vuln,secret,misconfig --skip-dirs vulnerable --exit-code 0 .
+  artifacts:
+    paths: [trivy.json]
+    expire_in: 1 week
+
+# DAST runs against the built image. Baseline scan is passive and
+# safe; allow_failure because a shared runner may not reach the
+# service - in production this gate blocks promotion. Documented
+# in README.md, not hidden.
+dast-zap-baseline:
+  stage: dast
+  image: docker:27
+  services:
+    - docker:27-dind
+  needs: [build]
+  allow_failure: true
+  script:
+    - docker load -i image.tar
+    - docker run -d --name lab -p 8080:8080 "$IMAGE"
+    - sleep 5
+    - docker run --network host ghcr.io/zaproxy/zaproxy:stable
+        zap-baseline.py -t http://127.0.0.1:8080 -r zap-report.html || true
+  artifacts:
+    paths: [zap-report.html]
+    expire_in: 1 week
+
+policy-gate:
+  stage: policy-gate
+  image: python:3.12-slim-bookworm
+  needs: [sast-bandit, dependency-scan, container-scan]
+  script:
+    - python3 scripts/policy_gate.py
+        --bandit bandit.json
+        --pip-audit pip-audit.json
+        --trivy trivy.json
