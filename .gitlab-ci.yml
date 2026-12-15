@@ -35,13 +35,13 @@ build:
 
 unit-tests:
   stage: test
-  image: python:3.12-slim-bookworm
+  image: python:3.12-slim-trixie
   script:
     - python3 -m unittest discover -s tests -v
 
 sast-bandit:
   stage: sast
-  image: python:3.12-slim-bookworm
+  image: python:3.12-slim-trixie
   script:
     - pip install --quiet bandit
     # Fixed code only; vulnerable/ is excluded on purpose (see README).
@@ -58,7 +58,7 @@ sast-semgrep:
 
 dependency-scan:
   stage: dependency-scan
-  image: python:3.12-slim-bookworm
+  image: python:3.12-slim-trixie
   script:
     - pip install --quiet pip-audit
     - pip-audit -r requirements.txt --format json --output pip-audit.json || true
@@ -102,7 +102,7 @@ dast-zap-baseline:
 
 policy-gate:
   stage: policy-gate
-  image: python:3.12-slim-bookworm
+  image: python:3.12-slim-trixie
   needs: [sast-bandit, dependency-scan, container-scan]
   script:
     - python3 scripts/policy_gate.py
