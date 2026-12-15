@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.cache/
+bandit.json
+pip-audit.json
+trivy.json
+zap-report.html
+image.tar
+.env
