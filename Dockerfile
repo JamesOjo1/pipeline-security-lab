@@ -1,7 +1,7 @@
 # Hardened image for the fixed sample service.
 # Pinned minor version + slim variant: small surface, reproducible,
 # and Trivy has far less to find than in a full build image.
-FROM python:3.12-slim-bookworm
+FROM python:3.12-slim-trixie
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
