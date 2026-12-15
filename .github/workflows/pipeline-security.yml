@@ -1,0 +1,50 @@
+# GitHub mirror of .gitlab-ci.yml so the gates actually run on
+# every push to this portfolio repo. Same scanners, same policy
+# gate, same exclusions (vulnerable/ is intentional demo code).
+name: pipeline-security
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: SAST (Bandit, fixed code only)
+        run: |
+          pip install bandit pip-audit
+          bandit -r app scripts -f json -o bandit.json || true
+
+      - name: Dependency scan (pip-audit)
+        run: pip-audit -r requirements.txt --format json --output pip-audit.json || true
+
+      - name: Build image
+        run: docker build -t pipeline-security-lab:ci .
+
+      - name: Container + filesystem scan (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: pipeline-security-lab:ci
+          format: json
+          output: trivy.json
+          exit-code: "0"
+
+      - name: Policy gate
+        run: >
+          python3 scripts/policy_gate.py
+          --bandit bandit.json
+          --pip-audit pip-audit.json
+          --trivy trivy.json
