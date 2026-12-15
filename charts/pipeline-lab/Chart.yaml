@@ -1,0 +1,6 @@
+apiVersion: v2
+name: pipeline-lab
+description: Hardened deployment of the pipeline security lab sample service
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
